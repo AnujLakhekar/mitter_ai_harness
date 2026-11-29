@@ -1,0 +1,51 @@
+.notch {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  align-items: flex-start;
+  justify-content: center;
+  background: transparent;
+}
+
+.notch-ear {
+  width: 14px;
+  height: 14px;
+  background: #0b0b0d;
+}
+
+.notch-ear--left {
+  background: radial-gradient(
+    circle at 0 14px,
+    transparent 14px,
+    #0b0b0d 14.5px
+  );
+}
+
+.notch-ear--right {
+  background: radial-gradient(
+    circle at 14px 14px,
+    transparent 14px,
+    #0b0b0d 14.5px
+  );
+}
+
+.notch-pill {
+  display: flex;
+  width: 220px;
+  height: 38px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  border-bottom-right-radius: 18px;
+  border-bottom-left-radius: 18px;
+  background-color: #0b0b0d;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.notch-status {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}

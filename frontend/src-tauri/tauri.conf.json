@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "com.anujl.frontend",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "npm run dev:all",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
@@ -12,9 +12,18 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Mitter",
-        "width": 800,
-        "height": 600
+        "width": 390,
+        "height": 620,
+        "fullscreen": false,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "backgroundColor": "#00000000",
+        "shadow": false,
+        "alwaysOnTop": true,
+        "visible": false
       }
     ],
     "security": {
