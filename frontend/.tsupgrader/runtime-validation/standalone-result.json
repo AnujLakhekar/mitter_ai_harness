@@ -1,0 +1,155 @@
+{
+  "planHash": "6555a4546d0ab02264f76a45f5356c10c2a862422a86f2a95fa48a22c4119f04",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-11-29T13:38:19.0112927Z",
+  "retryCount": 0,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 0,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "frontend-build",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E frontend@0.1.0 build\r\n\u003E tsc \u0026\u0026 vite build\r\n\r\n\u001B[36mvite v8.4.0 \u001B[32mbuilding client environment for production...\u001B[36m\u001B[39m\r\ntransforming...\r\n\u2713 63 modules transformed.\r\nrendering chunks...\r\ncomputing gzip size...\r\ndist/index.html                   0.52 kB \u2502 gzip:   0.33 kB\r\ndist/assets/index-BjALZBHQ.css   10.27 kB \u2502 gzip:   3.08 kB\r\ndist/assets/index-DSbqph1k.js   439.64 kB \u2502 gzip: 150.52 kB\r\n\r\n\u001B[32m\u2713 built in 194ms\u001B[39m\r\n",
+        "durationMs": 2512
+      },
+      {
+        "name": "backend-syntax",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E mitter-backend@1.0.0 build\r\n\u003E node --check src/server.js \u0026\u0026 node --check model/events.js \u0026\u0026 node --check model/model.js \u0026\u0026 node --check utils/model.utiles.js\r\n\r\n",
+        "durationMs": 671
+      },
+      {
+        "name": "tests-pass",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E frontend@0.1.0 test\r\n\u003E vitest run\r\n\r\n\r\n RUN  v5.1.2 D:/projects/mitter/frontend\r\n\r\n\r\n Test Files  2 passed (2)\r\n      Tests  7 passed (7)\r\n   Start at  19:08:14\r\n   Duration  279ms (import 62%, transform 16%, tests 15%, worker 7%)\r\n\r\n",
+        "durationMs": 1433,
+        "testResults": {
+          "testFramework": "vitest",
+          "runnerDetectedFrom": "package_json",
+          "testsTotal": 7,
+          "testsPassed": 7,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": false
+        }
+      },
+      {
+        "name": "frontend-serves",
+        "kind": "http-probe",
+        "verificationMethod": "http-status",
+        "passed": false,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 1,
+        "outputSample": "server exited before responding (exit=1)\n--- server output ---\n\r\n\u003E frontend@0.1.0 dev\r\n\u003E vite --host 127.0.0.1 --port 1422\r\n\r\n\u001B[31merror when starting dev server:\r\nError: Found another Vite dev process for this project at http://localhost:1420/ (PID 5976).\r\nPass --bypass-lock to bypass this check.\r\n    at scanCommandLocks (file:///D:/projects/mitter/frontend/node_modules/vite/dist/node/cli.js:741:9)\r\n    at async Object.publish (file:///D:/projects/mitter/frontend/node_modules/vite/dist/node/cli.js:808:4)\r\n    at async BasicMinimalPluginContext.configureServer (file:///D:/projects/mitter/frontend/node_modules/vite/dist/node/cli.js:852:3)\r\n    at async applyMiddlewares (file:///D:/projects/mitter/frontend/node_modules/vite/dist/node/chunks/node.js:26264:84)\r\n    at async _createServer (file:///D:/projects/mitter/frontend/node_modules/vite/dist/node/chunks/node.js:26176:3)\r\n    at async CAC.\u003Canonymous\u003E (file:///D:/projects/mitter/frontend/node_modules/vite/dist/node/cli.js:962:18) {\r\n  plugin: \u0027vite:command-lock\u0027,\r\n  hook: \u0027configureServer\u0027\r\n}\u001B[39m\r\n",
+        "durationMs": 2335
+      },
+      {
+        "name": "backend-health",
+        "kind": "http-probe",
+        "verificationMethod": "http-status",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": null,
+        "outputSample": "HTTP 200\n{\u0022status\u0022:\u0022ok\u0022}\n--- server output ---\n\r\n\u003E mitter-backend@1.0.0 start\r\n\u003E node src/server.js\r\n\r\nMitter backend listening on http://127.0.0.1:3002\r\n",
+        "durationMs": 1559
+      }
+    ],
+    "executions": [
+      {
+        "source": "frontend-build",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "args": [
+          "run",
+          "build"
+        ],
+        "cwd": "D:\\projects\\mitter\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "backend-syntax",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "args": [
+          "--prefix",
+          "../backend",
+          "run",
+          "build"
+        ],
+        "cwd": "D:\\projects\\mitter\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "tests-pass",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "args": [
+          "test"
+        ],
+        "cwd": "D:\\projects\\mitter\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "frontend-serves",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "args": [
+          "run",
+          "dev",
+          "--",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "1422"
+        ],
+        "cwd": "D:\\projects\\mitter\\frontend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "backend-health",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "args": [
+          "--prefix",
+          "../backend",
+          "start"
+        ],
+        "cwd": "D:\\projects\\mitter\\frontend",
+        "env": {
+          "PORT": "3002"
+        },
+        "prependPath": [],
+        "platform": "win32"
+      }
+    ]
+  }
+}

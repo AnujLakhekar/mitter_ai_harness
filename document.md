@@ -11,19 +11,28 @@ without growing the app entry point.
 mitter/
 ├── document.md                  # This project and code structure guide
 ├── backend/
+│   ├── model/
+│   │   ├── events.js            # Socket chat requests and Ollama responses
+│   │   └── model.js             # Ollama chat model and LangGraph agent
+│   ├── utils/
+│   │   └── model.utiles.js      # Agent message trace parser
 │   ├── src/
-│   │   └── server.ts            # Express HTTP server and Socket.IO events
+│   │   └── server.js            # Express HTTP server and Socket.IO events
 │   ├── .gitignore
 │   ├── package.json             # Backend scripts and dependencies
 │   ├── package-lock.json        # Locked backend dependency versions
-│   └── tsconfig.json            # Backend TypeScript build configuration
+│   └── .env                     # Local environment variables (not committed)
 └── frontend/
     ├── src/
     │   ├── components/
     │   │   ├── Notch.tsx        # Composes the notch and connects UI to socket state
     │   │   ├── Notch.css        # Notch-specific visual styles
     │   │   ├── NotchEar.tsx     # One curved edge of the notch
-    │   │   └── NotchPill.tsx    # Mitter pill and backend status indicator
+    │   │   ├── NotchPill.tsx    # Mitter pill and backend status indicator
+    │   │   ├── ChatPanel.tsx    # Expandable prompt and response interface
+    │   │   ├── ChatPanel.test.tsx # Chat panel rendering tests
+    │   │   ├── ThinkingIndicator.tsx # Model activity orb and status
+    │   │   └── ShimmerText.tsx  # Animated streamed-text treatment
     │   ├── hooks/
     │   │   └── useSocket.ts     # Typed Socket.IO connection lifecycle and status
     │   ├── libs/
@@ -64,12 +73,21 @@ Generated files such as `frontend/dist/`, `frontend/node_modules/`, and
   selects the left or right shape.
 - `src/components/NotchPill.tsx` renders the draggable pill and maps the
   socket's `connecting`, `connected`, or `disconnected` state to an accessible
-  status indicator.
+  status indicator. Clicking the pill expands or collapses the chat panel.
+- `src/components/ChatPanel.tsx` provides the prompt input, chat history, and
+  response/error display, with a clover bot avatar beside assistant messages.
+- `src/components/ThinkingIndicator.tsx` replaces the pill's "Mitter" label
+  with a `thinking-orbs` activity indicator. It shows connecting, ready,
+  thinking, composing, or offline status; the adjacent color dot independently
+  reports backend connectivity. `src/components/ShimmerText.tsx` adds a local
+  shimmer to response text while it streams.
 - `src/components/Notch.css` contains styles specific to the notch.
 - `src/App.css` contains document-level reset and transparent-window styles.
-- `src/hooks/useSocket.ts` owns the Socket.IO client lifecycle. It returns
-  `{ socket, status }`, removes listeners and disconnects on cleanup, and reads
-  its server URL from `VITE_SOCKET_URL` (default: `http://localhost:3001`).
+- `src/hooks/useSocket.ts` owns the Socket.IO client lifecycle and chat event
+  flow. It returns the socket, connection status, messages, streaming state,
+  and a `sendMessage` function; it removes listeners and disconnects on
+  cleanup. The server URL comes from `VITE_SOCKET_URL` (default:
+  `http://localhost:3001`).
 - `src/libs/Resizer.ts` uses the Tauri window API to resize and horizontally
   center the desktop window at the top of the current monitor.
 
@@ -79,21 +97,26 @@ and put reusable connection or state behavior in `src/hooks/`.
 
 ## Backend responsibilities and events
 
-`backend/src/server.ts` creates an Express app and attaches Socket.IO to the
-same HTTP server:
+`backend/src/server.js` creates an Express app and attaches Socket.IO to the
+same HTTP server. `backend/model/events.js` receives chat prompts and streams
+LangGraph/Ollama text deltas back to the requesting socket, followed by a
+completed response or an error:
 
 - `GET /health` responds with `{ "status": "ok" }`.
 - On Socket.IO connection, the server sends `server:ready` with a message.
 - A client can emit `client:ping`; the server responds with `server:pong` and
   an ISO timestamp.
-- The Socket.IO CORS origin is `FRONTEND_ORIGIN`, defaulting to
-  `http://localhost:1420`.
+- The client emits `chat:send` with a request ID and message. The backend
+  sends zero or more `chat:delta` events as Ollama generates text, then
+  `chat:response` or `chat:error` using the same request ID.
+- Socket.IO allows the Vite origin and Tauri desktop origins by default.
+  `FRONTEND_ORIGIN` can override these with one or more comma-separated
+  origins.
 - The server listens on `PORT`, defaulting to `3001`, and binds to
   `127.0.0.1`.
 
-The client and server event interfaces are typed in their respective
-TypeScript files. Keep those event names and payloads in sync when adding
-Socket.IO messages.
+Keep the Socket.IO event names and payloads in sync between the client hook
+and backend handlers when adding messages.
 
 ## Development and builds
 
@@ -121,7 +144,7 @@ npm run tauri dev
 Tauri invokes `npm run dev:all` before opening the window. The Vite dev server
 uses port `1420`; its configuration is in `frontend/vite.config.ts`.
 
-Build/type-check the frontend and backend independently:
+Build the frontend and syntax-check the backend independently:
 
 ```powershell
 cd frontend
@@ -131,13 +154,14 @@ cd ../backend
 npm run build
 ```
 
-The backend can run its compiled output with `npm start` after building.
+The backend runs directly from JavaScript with `npm start`; `npm run build`
+checks the syntax of backend JavaScript source files.
 
 ### Environment variables
 
 | Variable | Used by | Default | Purpose |
 | --- | --- | --- | --- |
 | `PORT` | Backend | `3001` | HTTP and Socket.IO server port |
-| `FRONTEND_ORIGIN` | Backend | `http://localhost:1420` | Allowed Socket.IO browser origin |
+| `FRONTEND_ORIGIN` | Backend | `http://localhost:1420`, `http://tauri.localhost`, `tauri://localhost` | Comma-separated allowed Socket.IO origins |
 | `VITE_SOCKET_URL` | Frontend | `http://localhost:3001` | Socket.IO server URL used by `useSocket` |
 | `TAURI_DEV_HOST` | Frontend/Vite | unset | Optional host used for Tauri remote development and HMR |

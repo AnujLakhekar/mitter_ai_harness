@@ -1,21 +1,18 @@
 import { createServer } from "node:http";
 import express from "express";
 import { Server } from "socket.io";
-
-interface ClientToServerEvents {
-  "client:ping": () => void;
-}
-
-interface ServerToClientEvents {
-  "server:ready": (data: { message: string }) => void;
-  "server:pong": (data: { timestamp: string }) => void;
-}
+import { socketChatHandler } from "../model/events.js";
 
 const app = express();
 const httpServer = createServer(app);
-const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
+const io = new Server(httpServer, {
   cors: {
-    origin: process.env.FRONTEND_ORIGIN ?? "http://localhost:1420",
+    origin:
+      process.env.FRONTEND_ORIGIN?.split(",").map((origin) => origin.trim()) ?? [
+        "http://localhost:1420",
+        "http://tauri.localhost",
+        "tauri://localhost",
+      ],
   },
 });
 
@@ -28,7 +25,7 @@ app.get("/health", (_request, response) => {
 io.on("connection", (socket) => {
   console.log(`Socket connected: ${socket.id}`);
   socket.emit("server:ready", { message: "Connected to the Mitter backend." });
-
+  socketChatHandler(socket);
   socket.on("client:ping", () => {
     socket.emit("server:pong", { timestamp: new Date().toISOString() });
   });
