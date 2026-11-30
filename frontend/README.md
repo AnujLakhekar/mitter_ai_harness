@@ -27,6 +27,14 @@ To launch the Tauri desktop window with both services, run this from
 npm run tauri dev
 ```
 
+## Voice interaction
+
+Press `Ctrl+W` anywhere to start listening, then press it again to stop,
+transcribe locally, and send the transcription to the connected AI backend.
+The shortcut is global and is consumed while Mitter is running. You can also
+single-click the notch to toggle listening; double-click it or press
+`Alt+Enter` to open the chat panel.
+
 The backend listens on `http://127.0.0.1:3001`. Its `GET /health` endpoint
 returns `{ "status": "ok" }`. The React `useSocket` hook connects to this
 Socket.IO server and exposes the connection status and socket instance.

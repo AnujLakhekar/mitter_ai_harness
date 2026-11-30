@@ -1,9 +1,99 @@
-use tauri::{window::Color, Manager, PhysicalPosition};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, window::Color};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use transcribe_rs::onnx::Quantization;
+use transcribe_rs::onnx::parakeet::{ParakeetModel, ParakeetParams};
+
+pub struct SttState {
+    pub model: Arc<Mutex<Option<ParakeetModel>>>,
+}
+
+#[tauri::command]
+async fn load_parakeet_model(
+    app: AppHandle,
+    state: State<'_, SttState>,
+    model_folder: String, // e.g. "parakeet-v3-int8"
+) -> Result<String, String> {
+    let model_dir: PathBuf = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("models")
+        .join(&model_folder);
+
+    if !model_dir.exists() {
+        return Err(format!("Model directory not found at {:?}", model_dir));
+    }
+
+    let model_arc = state.model.clone();
+
+    tokio::task::spawn_blocking(move || {
+        let loaded = ParakeetModel::load(&model_dir, &Quantization::Int8)
+            .map_err(|e| format!("Failed to load Parakeet ONNX model: {}", e))?;
+
+        let mut guard = model_arc
+            .lock()
+            .map_err(|_| "STT mutex poisoned".to_string())?;
+        *guard = Some(loaded);
+
+        Ok::<String, String>(format!("Loaded {}", model_folder))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn transcribe_audio(
+    state: State<'_, SttState>,
+    samples: Vec<f32>, // 16kHz mono float32 samples (-1.0 to 1.0)
+) -> Result<String, String> {
+    let model_arc = state.model.clone();
+
+    tokio::task::spawn_blocking(move || {
+        let mut guard = model_arc
+            .lock()
+            .map_err(|_| "STT mutex poisoned".to_string())?;
+        let model = guard
+            .as_mut()
+            .ok_or_else(|| "Model is not loaded yet".to_string())?;
+
+        let result = model
+            .transcribe_with(&samples, &ParakeetParams::default())
+            .map_err(|e| format!("Inference error: {}", e))?;
+
+        Ok::<String, String>(result.text)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let voice_shortcut = Shortcut::new(Some(Modifiers::CONTROL), Code::KeyW);
+
     tauri::Builder::default()
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, shortcut, event| {
+                    if shortcut == &voice_shortcut && event.state() == ShortcutState::Pressed {
+                        if let Err(error) = app.emit("voice-hotkey", ()) {
+                            eprintln!("Failed to notify frontend about Ctrl+W: {error}");
+                        }
+                    }
+                })
+                .build(),
+        )
+        .manage(SttState {
+            model: Arc::new(Mutex::new(None)),
+        })
+        .invoke_handler(tauri::generate_handler![
+            load_parakeet_model,
+            transcribe_audio
+        ])
         .setup(|app| {
+            app.global_shortcut().register("CTRL+W")?;
+
             if let Some(window) = app.get_webview_window("main") {
                 // 1. Force WebView2 surface to be truly transparent on Windows
                 let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));

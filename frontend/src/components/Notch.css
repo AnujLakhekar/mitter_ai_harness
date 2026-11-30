@@ -38,6 +38,7 @@
 }
 
 .notch-pill {
+  position: relative;
   display: flex;
   width: 220px;
   height: 38px;
@@ -53,6 +54,27 @@
   font: inherit;
   font-size: 12px;
   font-weight: 500;
+}
+
+.notch-pill[aria-pressed="true"] {
+  color: #fca5a5;
+}
+
+.notch-voice-error {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 6px);
+  left: 50%;
+  width: max-content;
+  max-width: 320px;
+  padding: 8px 10px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  border-radius: 9px;
+  background: #251416;
+  color: #fecaca;
+  font-size: 11px;
+  white-space: normal;
 }
 
 .notch-pill:focus-visible {

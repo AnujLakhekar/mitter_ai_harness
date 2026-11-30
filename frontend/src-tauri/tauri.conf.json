@@ -14,8 +14,8 @@
       {
         "label": "main",
         "title": "Mitter",
-        "width": 390,
-        "height": 620,
+        "width": 360,
+        "height": 38,
         "fullscreen": false,
         "resizable": false,
         "decorations": false,
