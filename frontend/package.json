@@ -16,8 +16,12 @@
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "bot-avatars": "^0.2.2",
+    "lucide-react": "^1.84.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "react-markdown": "^10.1.0",
+    "react-textarea-autosize": "^8.5.9",
+    "remark-gfm": "^4.0.1",
     "socket.io-client": "^4.8.4",
     "tailwindcss": "^4.3.5",
     "thinking-orbs": "^0.3.2"

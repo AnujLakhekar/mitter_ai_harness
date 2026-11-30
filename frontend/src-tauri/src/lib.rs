@@ -1,12 +1,38 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, window::Color};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, State,
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    window::Color,
+};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use transcribe_rs::onnx::Quantization;
 use transcribe_rs::onnx::parakeet::{ParakeetModel, ParakeetParams};
 
 pub struct SttState {
     pub model: Arc<Mutex<Option<ParakeetModel>>>,
+}
+
+fn toggle_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        eprintln!("Main window is unavailable from the system tray.");
+        return;
+    };
+
+    match window.is_visible() {
+        Ok(true) => {
+            if let Err(error) = window.hide() {
+                eprintln!("Failed to hide the main window: {error}");
+            }
+        }
+        Ok(false) => {
+            if let Err(error) = window.show().and_then(|_| window.set_focus()) {
+                eprintln!("Failed to show the main window: {error}");
+            }
+        }
+        Err(error) => eprintln!("Failed to check main window visibility: {error}"),
+    }
 }
 
 #[tauri::command]
@@ -93,6 +119,37 @@ pub fn run() {
         ])
         .setup(|app| {
             app.global_shortcut().register("CTRL+W")?;
+
+            let toggle_item =
+                MenuItem::with_id(app, "toggle-window", "Show/Hide Mitter", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit Mitter", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
+            let icon = app
+                .default_window_icon()
+                .cloned()
+                .ok_or_else(|| std::io::Error::other("Default application icon is missing"))?;
+
+            TrayIconBuilder::new()
+                .icon(icon)
+                .tooltip("Mitter")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "toggle-window" => toggle_main_window(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        toggle_main_window(tray.app_handle());
+                    }
+                })
+                .build(app)?;
 
             if let Some(window) = app.get_webview_window("main") {
                 // 1. Force WebView2 surface to be truly transparent on Windows

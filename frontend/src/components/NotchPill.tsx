@@ -17,9 +17,9 @@ interface NotchPillProps {
 }
 
 const STATUS_COLORS: Record<SocketStatus, string> = {
-  connected: "#22c55e",
-  connecting: "#facc15",
-  disconnected: "#ef4444",
+  connected: "#e5e5e5",
+  connecting: "#929292",
+  disconnected: "#4b4b4b",
 };
 
 export default function NotchPill({

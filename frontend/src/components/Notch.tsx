@@ -1,12 +1,21 @@
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type AnimationEvent,
+} from "react";
 import resizeNotch from "../libs/Resizer";
 import { useParakeet } from "../hooks/useParakeet";
 import { useSocket } from "../hooks/useSocket";
-import ChatPanel from "./ChatPanel";
 import NotchEar from "./NotchEar";
 import NotchPill from "./NotchPill";
 import "./Notch.css";
+
+const ChatPanel = lazy(() => import("./ChatPanel"));
 
 const PILL_HEIGHT = 38;
 const PANEL_WIDTH = 360;
@@ -27,6 +36,7 @@ export default function Notch() {
     toggleRecording,
   } = useParakeet();
   const [isExpanded, setIsExpanded] = useState(false);
+  const [isChatMounted, setIsChatMounted] = useState(false);
   const [voiceActionError, setVoiceActionError] = useState<string | null>(null);
   const onVoiceAction = useCallback(async () => {
     setVoiceActionError(null);
@@ -43,15 +53,29 @@ export default function Notch() {
   }, [isResponding, sendMessage, status, toggleRecording]);
   const onVoiceActionRef = useRef(onVoiceAction);
   onVoiceActionRef.current = onVoiceAction;
-  const toggleExpanded = useCallback(
-    () => setIsExpanded((expanded) => !expanded),
-    [],
-  );
+  const toggleExpanded = useCallback(() => {
+    if (isExpanded) {
+      setIsExpanded(false);
+      return;
+    }
+
+    setIsChatMounted(true);
+    setIsExpanded(true);
+  }, [isExpanded]);
 
   useEffect(() => {
-    const height = isExpanded ? PANEL_HEIGHT : PILL_HEIGHT;
-    resizeNotch(PANEL_WIDTH, height);
+    if (isExpanded) void resizeNotch(PANEL_WIDTH, PANEL_HEIGHT);
   }, [isExpanded]);
+
+  const handleChatAnimationEnd = useCallback(
+    (event: AnimationEvent<HTMLDivElement>) => {
+      if (event.target !== event.currentTarget || isExpanded) return;
+
+      setIsChatMounted(false);
+      void resizeNotch(PANEL_WIDTH, PILL_HEIGHT);
+    },
+    [isExpanded],
+  );
 
   useEffect(() => {
     let active = true;
@@ -100,14 +124,31 @@ export default function Notch() {
         />
         <NotchEar side="right" />
       </div>
-      {isExpanded && (
-        <ChatPanel
-          messages={messages}
-          disabled={status !== "connected"}
-          isResponding={isResponding}
-          isStreamingResponse={isStreamingResponse}
-          onSend={sendMessage}
-        />
+      {isChatMounted && (
+        <div
+          aria-hidden={!isExpanded}
+          className={`chat-panel-frame${isExpanded ? " chat-panel-frame--open" : " chat-panel-frame--closing"}`}
+          onAnimationEnd={handleChatAnimationEnd}
+        >
+          <Suspense
+            fallback={
+              <div className="chat-panel chat-panel--loading">
+                Opening chat…
+              </div>
+            }
+          >
+            <ChatPanel
+              messages={messages}
+              disabled={status !== "connected"}
+              isResponding={isResponding}
+              isStreamingResponse={isStreamingResponse}
+              voiceStatus={voiceStatus}
+              voiceError={transcriptionError ?? voiceActionError}
+              onVoiceAction={() => void onVoiceAction()}
+              onSend={sendMessage}
+            />
+          </Suspense>
+        </div>
       )}
     </main>
   );
