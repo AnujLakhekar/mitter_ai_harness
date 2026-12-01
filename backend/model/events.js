@@ -1,6 +1,19 @@
-import { agent } from "./model.js";
+import { randomUUID } from "node:crypto";
+import {
+  createAgentForRequest,
+  fitConversationContext,
+  MODEL_INFO,
+} from "./model.js";
+import { executeDirectAppLaunch } from "./mcp.js";
 
 const MAX_MESSAGE_LENGTH = 2000;
+const MAX_CONVERSATIONS = 32;
+const MAX_HISTORY_TURNS = 48;
+const CONVERSATION_IDLE_MS = 60 * 60 * 1000;
+const APPROVAL_TIMEOUT_MS = 120_000;
+const MAX_APPROVAL_INPUT_LENGTH = 3000;
+
+const conversations = new Map();
 
 function getTextContent(content) {
   if (typeof content === "string") return content;
@@ -22,14 +35,120 @@ function getTextContent(content) {
     .join("");
 }
 
+function getConversation(conversationId) {
+  const now = Date.now();
+  for (const [id, conversation] of conversations) {
+    if (now - conversation.lastUsedAt > CONVERSATION_IDLE_MS) {
+      conversations.delete(id);
+    }
+  }
+
+  let conversation = conversations.get(conversationId);
+  if (!conversation) {
+    if (conversations.size >= MAX_CONVERSATIONS) {
+      const oldest = [...conversations.entries()].reduce((previous, current) =>
+        previous[1].lastUsedAt < current[1].lastUsedAt ? previous : current,
+      );
+      conversations.delete(oldest[0]);
+    }
+    conversation = { turns: [], lastUsedAt: now };
+    conversations.set(conversationId, conversation);
+  }
+
+  conversation.lastUsedAt = now;
+  return conversation;
+}
+
+function stringifyApprovalInput(input) {
+  const formatted =
+    JSON.stringify(input, null, 2) ?? String(input ?? "(no parameters)");
+  return {
+    input: formatted.slice(0, MAX_APPROVAL_INPUT_LENGTH),
+    inputTruncated: formatted.length > MAX_APPROVAL_INPUT_LENGTH,
+  };
+}
+
+function addConversationTurn(conversation, user, assistant) {
+  conversation.turns.push({ user, assistant });
+  if (conversation.turns.length > MAX_HISTORY_TURNS) {
+    conversation.turns.splice(
+      0,
+      conversation.turns.length - MAX_HISTORY_TURNS,
+    );
+  }
+  conversation.lastUsedAt = Date.now();
+}
+
+function createApprovalRequester(socket, requestId, pendingApprovals) {
+  return ({ toolName, input }) =>
+    new Promise((resolve) => {
+      const approvalId = randomUUID();
+      const { input: displayedInput, inputTruncated } =
+        stringifyApprovalInput(input);
+      const timeout = setTimeout(() => finish(false), APPROVAL_TIMEOUT_MS);
+
+      function finish(approved) {
+        clearTimeout(timeout);
+        pendingApprovals.delete(approvalId);
+        resolve(approved);
+      }
+
+      pendingApprovals.set(approvalId, { requestId, finish });
+      socket.emit("chat:tool-approval", {
+        requestId,
+        approvalId,
+        toolName,
+        input: displayedInput,
+        inputTruncated,
+      });
+    });
+}
+
 export function socketChatHandler(socket) {
+  const pendingApprovals = new Map();
+  const activeRequests = new Set();
+
+  socket.on("chat:tool-approval:response", (payload) => {
+    if (
+      !payload ||
+      typeof payload.approvalId !== "string" ||
+      typeof payload.requestId !== "string" ||
+      typeof payload.approved !== "boolean"
+    ) {
+      return;
+    }
+
+    const pending = pendingApprovals.get(payload.approvalId);
+    if (pending?.requestId === payload.requestId) {
+      pending.finish(payload.approved);
+    }
+  });
+
+  socket.on("disconnect", () => {
+    for (const pending of pendingApprovals.values()) {
+      pending.finish(false);
+    }
+    activeRequests.clear();
+  });
+
   socket.on("chat:send", async (payload) => {
     const requestId =
       payload && typeof payload.requestId === "string" ? payload.requestId : "";
+    const conversationId =
+      payload && typeof payload.conversationId === "string"
+        ? payload.conversationId
+        : "";
     const message =
       payload && typeof payload.message === "string" ? payload.message.trim() : "";
 
-    if (!requestId || !message || message.length > MAX_MESSAGE_LENGTH) {
+    if (
+      !requestId ||
+      requestId.length > 128 ||
+      !conversationId ||
+      conversationId.length > 128 ||
+      !message ||
+      message.length > MAX_MESSAGE_LENGTH
+    ) {
       socket.emit("chat:error", {
         requestId,
         message: `Enter a message between 1 and ${MAX_MESSAGE_LENGTH} characters.`,
@@ -37,36 +156,111 @@ export function socketChatHandler(socket) {
       return;
     }
 
-    try {
-      const stream = await agent.streamEvents({
-        messages: [{ role: "user", content: message }],
-      }, { version: "v3" });
-      let streamedText = "";
+    if (activeRequests.has(conversationId)) {
+      socket.emit("chat:error", {
+        requestId,
+        message: "This conversation already has a request in progress.",
+      });
+      return;
+    }
 
-      for await (const messageStream of stream.messages) {
-        for await (const delta of messageStream.text ?? []) {
-          streamedText += delta;
-          socket.emit("chat:delta", { requestId, delta });
+    activeRequests.add(conversationId);
+    const conversation = getConversation(conversationId);
+    let stage = "mcp";
+
+    try {
+      const requestApproval = createApprovalRequester(
+        socket,
+        requestId,
+        pendingApprovals,
+      );
+      const { agent, tools } = await createAgentForRequest(requestApproval);
+      stage = "desktop";
+      const appLaunch = await executeDirectAppLaunch(message, tools);
+      if (appLaunch) {
+        const response =
+          `Windows-MCP result for launching "${appLaunch.appName}":\n` +
+          appLaunch.result;
+        addConversationTurn(conversation, message, response);
+        socket.emit("chat:response", { requestId, message: response });
+        return;
+      }
+
+      stage = "context";
+      const context = await fitConversationContext(
+        conversation.turns,
+        message,
+        tools,
+      );
+      socket.emit("chat:context", {
+        requestId,
+        contextWindowTokens: MODEL_INFO.contextWindowTokens,
+        estimatedInputTokens: context.estimatedInputTokens,
+        historyTurnsIncluded: context.historyTurnsIncluded,
+        historyTurnsDropped: context.historyTurnsDropped,
+      });
+
+      stage = "model";
+      const stream = await agent.stream(
+        { messages: context.messages },
+        { streamMode: ["messages", "values"], recursionLimit: 12 },
+      );
+      let streamedText = "";
+      let finalState = null;
+
+      for await (const [mode, chunk] of stream) {
+        if (mode === "messages") {
+          const messageChunk = Array.isArray(chunk) ? chunk[0] : chunk;
+          const content = messageChunk?.content;
+
+          if (typeof content === "string" && content) {
+            streamedText += content;
+            socket.emit("chat:delta", { requestId, delta: content });
+          } else if (Array.isArray(content)) {
+            for (const part of content) {
+              if (
+                part &&
+                part.type === "text" &&
+                typeof part.text === "string" &&
+                part.text
+              ) {
+                streamedText += part.text;
+                socket.emit("chat:delta", { requestId, delta: part.text });
+              }
+            }
+          }
+        } else if (mode === "values") {
+          finalState = chunk;
         }
       }
 
-      const finalState = await stream.output;
-      const assistantMessage = [...finalState.messages]
-        .reverse()
-        .find((entry) => entry._getType() === "ai");
-      const response = getTextContent(assistantMessage?.content) || streamedText;
+      const assistantMessage = finalState
+        ? [...finalState.messages]
+            .reverse()
+            .find((entry) => entry?._getType?.() === "ai")
+        : null;
+      const response =
+        getTextContent(assistantMessage?.content) || streamedText;
 
       if (!response.trim()) {
         throw new Error("The model returned an empty response.");
       }
 
+      addConversationTurn(conversation, message, response);
       socket.emit("chat:response", { requestId, message: response });
     } catch (error) {
       console.error("Failed to generate chat response:", error);
-      socket.emit("chat:error", {
-        requestId,
-        message: "The assistant could not answer. Check the Ollama service and try again.",
-      });
+      const errorMessage =
+        error instanceof Error ? error.message : "Unknown assistant error.";
+      const messageForUser =
+        stage === "mcp"
+          ? "The configured MCP server could not start or connect. Check the MCP config and server command."
+          : stage === "desktop" || stage === "context"
+            ? errorMessage
+            : "The assistant could not finish this request. Check the Ollama service and any enabled MCP server.";
+      socket.emit("chat:error", { requestId, message: messageForUser });
+    } finally {
+      activeRequests.delete(conversationId);
     }
   });
 }

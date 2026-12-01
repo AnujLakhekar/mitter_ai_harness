@@ -1,0 +1,17 @@
+{
+  "servers": {
+    "windows": {
+      "transport": "stdio",
+      "command": "uvx",
+      "args": [
+        "windows-mcp",
+        "serve",
+        "--exclude-tools",
+        "PowerShell"
+      ],
+      "env": {
+        "ANONYMIZED_TELEMETRY": "false"
+      }
+    }
+  }
+}
