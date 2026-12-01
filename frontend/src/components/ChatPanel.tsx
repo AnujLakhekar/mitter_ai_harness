@@ -10,8 +10,13 @@ import {
   Copy,
   Mic,
   Sparkles,
+  X,
 } from "lucide-react";
-import type { ChatMessage } from "../hooks/useSocket";
+import type {
+  ChatContextInfo,
+  ChatMessage,
+  PendingToolApproval,
+} from "../hooks/useSocket";
 import type { ParakeetStatus } from "../hooks/useParakeet";
 import ShimmerText from "./ShimmerText";
 
@@ -22,7 +27,10 @@ interface ChatPanelProps {
   isStreamingResponse: boolean;
   voiceStatus: ParakeetStatus;
   voiceError: string | null;
+  contextInfo: ChatContextInfo | null;
+  pendingToolApprovals: PendingToolApproval[];
   onVoiceAction: () => void;
+  onResolveToolApproval: (approvalId: string, approved: boolean) => boolean;
   onSend: (message: string) => boolean;
 }
 
@@ -39,7 +47,10 @@ export default function ChatPanel({
   isStreamingResponse,
   voiceStatus,
   voiceError,
+  contextInfo,
+  pendingToolApprovals,
   onVoiceAction,
+  onResolveToolApproval,
   onSend,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState("");
@@ -108,6 +119,15 @@ export default function ChatPanel({
     setShowScrollToLatest(false);
     container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
   }
+
+  const contextLabel = contextInfo
+    ? contextInfo.estimatedInputTokens === undefined
+      ? `Context ${contextInfo.contextWindowTokens.toLocaleString()} tokens`
+      : `Context ~${contextInfo.estimatedInputTokens.toLocaleString()} / ${contextInfo.contextWindowTokens.toLocaleString()} tokens${contextInfo.historyTurnsDropped ? " · older turns trimmed" : ""}`
+    : "Context size unavailable";
+  const contextTitle = contextInfo
+    ? `${contextInfo.modelName}: ${contextInfo.estimatedInputTokens === undefined ? "" : `estimated input is about ${contextInfo.estimatedInputTokens.toLocaleString()} tokens; `}configured context limit is ${contextInfo.contextWindowTokens.toLocaleString()} tokens.${contextInfo.historyTurnsDropped ? ` ${contextInfo.historyTurnsDropped} older turn(s) were omitted to stay within the limit.` : ""}`
+    : "Context window information is unavailable until the backend connects.";
 
   return (
     <section className="chat-panel" aria-label="Chat with Mitter">
@@ -262,6 +282,59 @@ export default function ChatPanel({
         </div>
       )}
 
+      {pendingToolApprovals.length > 0 && (
+        <div
+          aria-label="Desktop action approvals"
+          className="chat-tool-approvals"
+          role="region"
+        >
+          {pendingToolApprovals.map((approval) => (
+            <section
+              aria-labelledby={`tool-approval-title-${approval.approvalId}`}
+              className="chat-tool-approval"
+              key={approval.approvalId}
+            >
+              <div className="chat-tool-approval__heading">
+                <strong id={`tool-approval-title-${approval.approvalId}`}>
+                  Approve desktop action?
+                </strong>
+                <span>{approval.toolName}</span>
+              </div>
+              <pre>
+                {approval.input}
+                {approval.inputTruncated ? "\n[Input preview truncated]" : ""}
+              </pre>
+              <div className="chat-tool-approval__actions">
+                <button
+                  aria-keyshortcuts="Control+Alt+Shift+N"
+                  disabled={disabled}
+                  onClick={() =>
+                    onResolveToolApproval(approval.approvalId, false)
+                  }
+                  title="Ctrl+Alt+Shift+N"
+                  type="button"
+                >
+                  <X size={13} />
+                  Deny · Ctrl+Alt+Shift+N
+                </button>
+                <button
+                  aria-keyshortcuts="Control+Alt+Shift+Y"
+                  disabled={disabled}
+                  onClick={() =>
+                    onResolveToolApproval(approval.approvalId, true)
+                  }
+                  title="Ctrl+Alt+Shift+Y"
+                  type="button"
+                >
+                  <Check size={13} />
+                  Allow once · Ctrl+Alt+Shift+Y
+                </button>
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
       <form className="chat-form" onSubmit={handleSubmit}>
         <div className="chat-composer">
           <TextareaAutosize
@@ -279,7 +352,13 @@ export default function ChatPanel({
             value={draft}
           />
           <div className="chat-composer__actions">
-            <span className="chat-composer__hint">Enter to send · Shift+Enter for a new line</span>
+            <span
+              className="chat-composer__hint"
+              title={contextTitle}
+            >
+              {contextLabel}
+              {" · Enter to send"}
+            </span>
             <div className="chat-composer__buttons">
               <button
                 aria-label={

@@ -8,6 +8,7 @@ interface NotchPillProps {
   status: SocketStatus;
   isResponding: boolean;
   isStreamingResponse: boolean;
+  hasPendingApproval: boolean;
   voiceStatus: ParakeetStatus;
   voiceError: string | null;
   modelProgress: number | null;
@@ -26,6 +27,7 @@ export default function NotchPill({
   status,
   isResponding,
   isStreamingResponse,
+  hasPendingApproval,
   voiceStatus,
   voiceError,
   modelProgress,
@@ -34,8 +36,12 @@ export default function NotchPill({
   onToggle,
 }: NotchPillProps) {
   const clickActions = useMemo(
-    () => createIslandClickActions(onVoiceAction, onToggle),
-    [onToggle, onVoiceAction],
+    () =>
+      createIslandClickActions(
+        hasPendingApproval ? onToggle : onVoiceAction,
+        onToggle,
+      ),
+    [hasPendingApproval, onToggle, onVoiceAction],
   );
   const isRecording = voiceStatus === "recording";
   const voiceLabel = isRecording
@@ -49,6 +55,7 @@ export default function NotchPill({
         : voiceStatus === "error"
           ? "Voice error"
           : null;
+  const activityLabel = hasPendingApproval ? "Approval pending" : voiceLabel;
 
   useEffect(() => () => clickActions.cancel(), [clickActions]);
 
@@ -56,11 +63,19 @@ export default function NotchPill({
     <div
       aria-expanded={expanded}
       aria-pressed={isRecording}
-      aria-description="Single click to start voice task; double-click or press Alt+Enter to open chat"
-      aria-label={
-        isRecording ? "Stop listening and submit voice task" : "Start voice task"
+      aria-description={
+        hasPendingApproval
+          ? "Desktop action approval pending. Press Ctrl+Alt+Shift+Y to allow once or Ctrl+Alt+Shift+N to deny."
+          : "Single click to start voice task; double-click or press Alt+Enter to open chat"
       }
-      className="notch-pill"
+      aria-label={
+        hasPendingApproval
+          ? "Desktop action approval pending"
+          : isRecording
+            ? "Stop listening and submit voice task"
+            : "Start voice task"
+      }
+      className={`notch-pill${hasPendingApproval ? " notch-pill--approval" : ""}`}
       data-tauri-drag-region
       onClick={clickActions.click}
       onDoubleClick={clickActions.doubleClick}
@@ -72,16 +87,20 @@ export default function NotchPill({
         } else if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           clickActions.cancel();
-          onVoiceAction();
+          hasPendingApproval ? onToggle() : onVoiceAction();
         }
       }}
       role="button"
       tabIndex={0}
-      title={voiceError ?? `Ctrl+W to toggle voice. Backend ${status}.`}
+      title={
+        hasPendingApproval
+          ? "Ctrl+Alt+Shift+Y: allow once · Ctrl+Alt+Shift+N: deny"
+          : voiceError ?? `Ctrl+W to toggle voice. Backend ${status}.`
+      }
     >
-      {voiceLabel ? (
+      {activityLabel ? (
         <div className="notch-activity" role="status" aria-live="polite">
-          <span>{voiceLabel}</span>
+          <span>{activityLabel}</span>
         </div>
       ) : (
         <ThinkingIndicator

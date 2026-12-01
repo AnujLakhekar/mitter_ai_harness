@@ -9,6 +9,7 @@ describe("NotchPill", () => {
         status="connected"
         isResponding={false}
         isStreamingResponse={false}
+        hasPendingApproval={false}
         voiceStatus="idle"
         voiceError={null}
         modelProgress={null}
@@ -29,6 +30,7 @@ describe("NotchPill", () => {
         status="connected"
         isResponding={false}
         isStreamingResponse={false}
+        hasPendingApproval={false}
         voiceStatus="recording"
         voiceError={null}
         modelProgress={null}
@@ -41,5 +43,27 @@ describe("NotchPill", () => {
     expect(markup).toContain("Listening");
     expect(markup).toContain('aria-label="Stop listening and submit voice task"');
     expect(markup).toContain('aria-pressed="true"');
+  });
+
+  it("announces pending approvals and their global shortcuts", () => {
+    const markup = renderToStaticMarkup(
+      <NotchPill
+        status="connected"
+        isResponding
+        isStreamingResponse={false}
+        hasPendingApproval
+        voiceStatus="idle"
+        voiceError={null}
+        modelProgress={null}
+        onVoiceAction={vi.fn()}
+        expanded
+        onToggle={vi.fn()}
+      />,
+    );
+
+    expect(markup).toContain("Approval pending");
+    expect(markup).toContain("Ctrl+Alt+Shift+Y");
+    expect(markup).toContain("Ctrl+Alt+Shift+N");
+    expect(markup).toContain("notch-pill--approval");
   });
 });

@@ -7,17 +7,53 @@ export interface ChatMessage {
   content: string;
 }
 
+export interface ChatContextInfo {
+  modelName: string;
+  contextWindowTokens: number;
+  estimatedInputTokens?: number;
+  historyTurnsDropped?: number;
+}
+
+export interface PendingToolApproval {
+  requestId: string;
+  approvalId: string;
+  toolName: string;
+  input: string;
+  inputTruncated: boolean;
+}
+
 interface ServerToClientEvents {
-  "server:ready": (data: { message: string }) => void;
+  "server:ready": (data: {
+    message: string;
+    modelName: string;
+    contextWindowTokens: number;
+  }) => void;
   "server:pong": (data: { timestamp: string }) => void;
   "chat:delta": (data: { requestId: string; delta: string }) => void;
   "chat:response": (data: { requestId: string; message: string }) => void;
   "chat:error": (data: { requestId: string; message: string }) => void;
+  "chat:context": (data: {
+    requestId: string;
+    contextWindowTokens: number;
+    estimatedInputTokens: number;
+    historyTurnsIncluded: number;
+    historyTurnsDropped: number;
+  }) => void;
+  "chat:tool-approval": (data: PendingToolApproval) => void;
 }
 
 interface ClientToServerEvents {
   "client:ping": () => void;
-  "chat:send": (data: { requestId: string; message: string }) => void;
+  "chat:send": (data: {
+    requestId: string;
+    conversationId: string;
+    message: string;
+  }) => void;
+  "chat:tool-approval:response": (data: {
+    requestId: string;
+    approvalId: string;
+    approved: boolean;
+  }) => void;
 }
 
 export type SocketStatus = "connecting" | "connected" | "disconnected";
@@ -29,16 +65,33 @@ export function useSocket(url = backendUrl) {
     useState<Socket<ServerToClientEvents, ClientToServerEvents> | null>(null);
   const [status, setStatus] = useState<SocketStatus>("connecting");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [contextInfo, setContextInfo] = useState<ChatContextInfo | null>(null);
+  const [pendingToolApprovals, setPendingToolApprovals] = useState<
+    PendingToolApproval[]
+  >([]);
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
   const [isStreamingResponse, setIsStreamingResponse] = useState(false);
+  const [conversationId] = useState(() => crypto.randomUUID());
 
   useEffect(() => {
     const connection = io(url);
     setSocket(connection);
 
     const handleConnect = () => setStatus("connected");
-    const handleDisconnect = () => setStatus("disconnected");
+    const handleDisconnect = () => {
+      setStatus("disconnected");
+      setPendingToolApprovals([]);
+    };
     const handleConnectError = () => setStatus("disconnected");
+    const handleServerReady = ({
+      modelName,
+      contextWindowTokens,
+    }: {
+      modelName: string;
+      contextWindowTokens: number;
+    }) => {
+      setContextInfo({ modelName, contextWindowTokens });
+    };
     const handleChatDelta = ({
       requestId,
       delta,
@@ -100,21 +153,52 @@ export function useSocket(url = backendUrl) {
         current === requestId ? null : current,
       );
     };
+    const handleChatContext = ({
+      contextWindowTokens,
+      estimatedInputTokens,
+      historyTurnsDropped,
+    }: {
+      requestId: string;
+      contextWindowTokens: number;
+      estimatedInputTokens: number;
+      historyTurnsIncluded: number;
+      historyTurnsDropped: number;
+    }) => {
+      setContextInfo((current) => ({
+        modelName: current?.modelName ?? "Configured model",
+        contextWindowTokens,
+        estimatedInputTokens,
+        historyTurnsDropped,
+      }));
+    };
+    const handleToolApproval = (approval: PendingToolApproval) => {
+      setPendingToolApprovals((current) =>
+        current.some((item) => item.approvalId === approval.approvalId)
+          ? current
+          : [...current, approval],
+      );
+    };
 
     connection.on("connect", handleConnect);
     connection.on("disconnect", handleDisconnect);
     connection.on("connect_error", handleConnectError);
+    connection.on("server:ready", handleServerReady);
     connection.on("chat:delta", handleChatDelta);
     connection.on("chat:response", handleChatResponse);
     connection.on("chat:error", handleChatError);
+    connection.on("chat:context", handleChatContext);
+    connection.on("chat:tool-approval", handleToolApproval);
 
     return () => {
       connection.off("connect", handleConnect);
       connection.off("disconnect", handleDisconnect);
       connection.off("connect_error", handleConnectError);
+      connection.off("server:ready", handleServerReady);
       connection.off("chat:delta", handleChatDelta);
       connection.off("chat:response", handleChatResponse);
       connection.off("chat:error", handleChatError);
+      connection.off("chat:context", handleChatContext);
+      connection.off("chat:tool-approval", handleToolApproval);
       connection.disconnect();
     };
   }, [url]);
@@ -130,7 +214,24 @@ export function useSocket(url = backendUrl) {
     ]);
     setPendingRequestId(requestId);
     setIsStreamingResponse(false);
-    socket.emit("chat:send", { requestId, message: content });
+    socket.emit("chat:send", { requestId, conversationId, message: content });
+    return true;
+  }
+
+  function resolveToolApproval(approvalId: string, approved: boolean) {
+    const approval = pendingToolApprovals.find(
+      (item) => item.approvalId === approvalId,
+    );
+    if (!approval || !socket?.connected) return false;
+
+    socket.emit("chat:tool-approval:response", {
+      requestId: approval.requestId,
+      approvalId,
+      approved,
+    });
+    setPendingToolApprovals((current) =>
+      current.filter((item) => item.approvalId !== approvalId),
+    );
     return true;
   }
 
@@ -138,8 +239,11 @@ export function useSocket(url = backendUrl) {
     socket,
     status,
     messages,
+    contextInfo,
+    pendingToolApprovals,
     isResponding: pendingRequestId !== null,
     isStreamingResponse,
     sendMessage,
+    resolveToolApproval,
   };
 }

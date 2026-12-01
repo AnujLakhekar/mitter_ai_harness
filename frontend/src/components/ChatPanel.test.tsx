@@ -12,7 +12,13 @@ describe("ChatPanel", () => {
         isStreamingResponse={false}
         voiceStatus="idle"
         voiceError={null}
+        contextInfo={{
+          modelName: "llama3.2:3b",
+          contextWindowTokens: 8192,
+        }}
+        pendingToolApprovals={[]}
         onVoiceAction={vi.fn()}
+        onResolveToolApproval={vi.fn(() => true)}
         onSend={vi.fn(() => true)}
       />,
     );
@@ -46,7 +52,13 @@ describe("ChatPanel", () => {
         isStreamingResponse={false}
         voiceStatus="idle"
         voiceError={null}
+        contextInfo={{
+          modelName: "llama3.2:3b",
+          contextWindowTokens: 8192,
+        }}
+        pendingToolApprovals={[]}
         onVoiceAction={vi.fn()}
+        onResolveToolApproval={vi.fn(() => true)}
         onSend={vi.fn(() => true)}
       />,
     );
@@ -73,7 +85,13 @@ describe("ChatPanel", () => {
         isStreamingResponse={false}
         voiceStatus="idle"
         voiceError={null}
+        contextInfo={{
+          modelName: "llama3.2:3b",
+          contextWindowTokens: 8192,
+        }}
+        pendingToolApprovals={[]}
         onVoiceAction={vi.fn()}
+        onResolveToolApproval={vi.fn(() => true)}
         onSend={vi.fn(() => true)}
       />,
     );
@@ -81,6 +99,44 @@ describe("ChatPanel", () => {
     expect(markup).toContain('aria-label="You"');
     expect(markup).toContain('aria-label="Mitter assistant"');
     expect(markup.match(/role="img"/g)).toHaveLength(2);
+  });
+
+  it("shows desktop action approval details and the configured context size", () => {
+    const markup = renderToStaticMarkup(
+      <ChatPanel
+        messages={[]}
+        disabled={false}
+        isResponding
+        isStreamingResponse={false}
+        voiceStatus="idle"
+        voiceError={null}
+        contextInfo={{
+          modelName: "llama3.2:3b",
+          contextWindowTokens: 8192,
+          estimatedInputTokens: 2360,
+          historyTurnsDropped: 2,
+        }}
+        pendingToolApprovals={[
+          {
+            requestId: "request-1",
+            approvalId: "approval-1",
+            toolName: "windows_click",
+            input: '{"name":"Save"}',
+            inputTruncated: false,
+          },
+        ]}
+        onVoiceAction={vi.fn()}
+        onResolveToolApproval={vi.fn(() => true)}
+        onSend={vi.fn(() => true)}
+      />,
+    );
+
+    expect(markup).toContain("Approve desktop action?");
+    expect(markup).toContain("windows_click");
+    expect(markup).toContain("Allow once");
+    expect(markup).toContain("Context ~2,360 / 8,192 tokens");
+    expect(markup).toContain("estimated input is about 2,360 tokens");
+    expect(markup).toContain("2 older turn(s) were omitted");
   });
 
   it("shimmers assistant text while the streamed reply is in progress", () => {
@@ -92,7 +148,13 @@ describe("ChatPanel", () => {
         isStreamingResponse
         voiceStatus="idle"
         voiceError={null}
+        contextInfo={{
+          modelName: "llama3.2:3b",
+          contextWindowTokens: 8192,
+        }}
+        pendingToolApprovals={[]}
         onVoiceAction={vi.fn()}
+        onResolveToolApproval={vi.fn(() => true)}
         onSend={vi.fn(() => true)}
       />,
     );
@@ -114,7 +176,13 @@ describe("ChatPanel", () => {
         isStreamingResponse
         voiceStatus="idle"
         voiceError={null}
+        contextInfo={{
+          modelName: "llama3.2:3b",
+          contextWindowTokens: 8192,
+        }}
+        pendingToolApprovals={[]}
         onVoiceAction={vi.fn()}
+        onResolveToolApproval={vi.fn(() => true)}
         onSend={vi.fn(() => true)}
       />,
     );

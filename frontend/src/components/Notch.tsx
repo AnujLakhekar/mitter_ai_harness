@@ -25,10 +25,17 @@ export default function Notch() {
   const {
     status,
     messages,
+    contextInfo,
+    pendingToolApprovals,
     isResponding,
     isStreamingResponse,
     sendMessage,
+    resolveToolApproval,
   } = useSocket();
+  const pendingApprovalsRef = useRef(pendingToolApprovals);
+  pendingApprovalsRef.current = pendingToolApprovals;
+  const resolveToolApprovalRef = useRef(resolveToolApproval);
+  resolveToolApprovalRef.current = resolveToolApproval;
   const {
     status: voiceStatus,
     error: transcriptionError,
@@ -37,12 +44,12 @@ export default function Notch() {
   } = useParakeet();
   const [isExpanded, setIsExpanded] = useState(false);
   const [isChatMounted, setIsChatMounted] = useState(false);
-  const [voiceActionError, setVoiceActionError] = useState<string | null>(null);
+  const [notchActionError, setNotchActionError] = useState<string | null>(null);
   const onVoiceAction = useCallback(async () => {
-    setVoiceActionError(null);
+    setNotchActionError(null);
     const transcription = await toggleRecording();
     if (transcription && !sendMessage(transcription)) {
-      setVoiceActionError(
+      setNotchActionError(
         status !== "connected"
           ? "The AI service is disconnected. Your transcription was not sent."
           : isResponding
@@ -53,6 +60,14 @@ export default function Notch() {
   }, [isResponding, sendMessage, status, toggleRecording]);
   const onVoiceActionRef = useRef(onVoiceAction);
   onVoiceActionRef.current = onVoiceAction;
+
+  useEffect(() => {
+    if (pendingToolApprovals.length === 0) return;
+
+    setIsChatMounted(true);
+    setIsExpanded(true);
+  }, [pendingToolApprovals.length]);
+
   const toggleExpanded = useCallback(() => {
     if (isExpanded) {
       setIsExpanded(false);
@@ -93,10 +108,49 @@ export default function Notch() {
       })
       .catch((error: unknown) => {
         if (active) {
-          setVoiceActionError(
+          setNotchActionError(
             error instanceof Error
               ? `Could not listen for Ctrl+W: ${error.message}`
               : "Could not listen for Ctrl+W.",
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+
+    void listen<"approve" | "deny">("tool-approval-hotkey", ({ payload }) => {
+      const approval = pendingApprovalsRef.current[0];
+      if (!approval) return;
+
+      const resolved = resolveToolApprovalRef.current(
+        approval.approvalId,
+        payload === "approve",
+      );
+      if (!resolved) {
+        setNotchActionError("Could not send the approval. Check the backend connection.");
+      }
+    })
+      .then((stopListening) => {
+        if (active) {
+          unlisten = stopListening;
+        } else {
+          stopListening();
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setNotchActionError(
+            error instanceof Error
+              ? `Could not listen for approval shortcuts: ${error.message}`
+              : "Could not listen for approval shortcuts.",
           );
         }
       });
@@ -115,9 +169,10 @@ export default function Notch() {
           status={status}
           isResponding={isResponding}
           isStreamingResponse={isStreamingResponse}
+          hasPendingApproval={pendingToolApprovals.length > 0}
           expanded={isExpanded}
           voiceStatus={voiceStatus}
-          voiceError={transcriptionError ?? voiceActionError}
+          voiceError={transcriptionError ?? notchActionError}
           modelProgress={modelProgress}
           onVoiceAction={() => void onVoiceAction()}
           onToggle={toggleExpanded}
@@ -143,8 +198,11 @@ export default function Notch() {
               isResponding={isResponding}
               isStreamingResponse={isStreamingResponse}
               voiceStatus={voiceStatus}
-              voiceError={transcriptionError ?? voiceActionError}
+              voiceError={transcriptionError ?? notchActionError}
+              contextInfo={contextInfo}
+              pendingToolApprovals={pendingToolApprovals}
               onVoiceAction={() => void onVoiceAction()}
+              onResolveToolApproval={resolveToolApproval}
               onSend={sendMessage}
             />
           </Suspense>

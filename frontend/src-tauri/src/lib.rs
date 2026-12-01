@@ -97,14 +97,34 @@ async fn transcribe_audio(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let voice_shortcut = Shortcut::new(Some(Modifiers::CONTROL), Code::KeyW);
+    let approve_shortcut = Shortcut::new(
+        Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
+        Code::KeyY,
+    );
+    let deny_shortcut = Shortcut::new(
+        Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
+        Code::KeyN,
+    );
 
     tauri::Builder::default()
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
-                    if shortcut == &voice_shortcut && event.state() == ShortcutState::Pressed {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+
+                    if shortcut == &voice_shortcut {
                         if let Err(error) = app.emit("voice-hotkey", ()) {
                             eprintln!("Failed to notify frontend about Ctrl+W: {error}");
+                        }
+                    } else if shortcut == &approve_shortcut {
+                        if let Err(error) = app.emit("tool-approval-hotkey", "approve") {
+                            eprintln!("Failed to notify frontend about approval: {error}");
+                        }
+                    } else if shortcut == &deny_shortcut {
+                        if let Err(error) = app.emit("tool-approval-hotkey", "deny") {
+                            eprintln!("Failed to notify frontend about denial: {error}");
                         }
                     }
                 })
@@ -119,6 +139,8 @@ pub fn run() {
         ])
         .setup(|app| {
             app.global_shortcut().register("CTRL+W")?;
+            app.global_shortcut().register("CTRL+ALT+SHIFT+Y")?;
+            app.global_shortcut().register("CTRL+ALT+SHIFT+N")?;
 
             let toggle_item =
                 MenuItem::with_id(app, "toggle-window", "Show/Hide Mitter", true, None::<&str>)?;
