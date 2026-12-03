@@ -145,7 +145,10 @@ export default function ChatPanel({
               <Sparkles size={19} strokeWidth={1.7} />
             </div>
             <h2>What can I help with?</h2>
-            <p>Ask a question or choose a starting point.</p>
+            <p>
+              Ask a question or choose a starting point. Mitter can ask a
+              follow-up if it needs more details.
+            </p>
             <div className="chat-quick-prompts">
               {QUICK_PROMPTS.map((prompt) => (
                 <button

@@ -4,7 +4,10 @@ import {
   fitConversationContext,
   MODEL_INFO,
 } from "./model.js";
-import { executeDirectAppLaunch } from "./mcp.js";
+import {
+  createDesktopActionSession,
+  executeDirectAppLaunch,
+} from "./mcp.js";
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_CONVERSATIONS = 32;
@@ -77,6 +80,23 @@ function addConversationTurn(conversation, user, assistant) {
     );
   }
   conversation.lastUsedAt = Date.now();
+}
+
+function getModelFailureMessage(error) {
+  if (!(error instanceof Error)) return null;
+  if (error.name === "GraphRecursionError") {
+    return "The assistant stopped after reaching its action limit. No further actions were run; simplify the request and try again.";
+  }
+
+  if (
+    error.name === "ToolException" ||
+    /CONTROL_PREEMPTED|MCP tool|error calling tool|vision analysis|tool input|schema|target-not-found|repeated tool call|unbounded action loop/i.test(
+      error.message,
+    )
+  ) {
+    return error.message.slice(0, 1000);
+  }
+  return null;
 }
 
 function createApprovalRequester(socket, requestId, pendingApprovals) {
@@ -166,6 +186,7 @@ export function socketChatHandler(socket) {
 
     activeRequests.add(conversationId);
     const conversation = getConversation(conversationId);
+    const desktopSession = createDesktopActionSession();
     let stage = "mcp";
 
     try {
@@ -174,7 +195,10 @@ export function socketChatHandler(socket) {
         requestId,
         pendingApprovals,
       );
-      const { agent, tools } = await createAgentForRequest(requestApproval);
+      const { agent, tools } = await createAgentForRequest(
+        requestApproval,
+        desktopSession,
+      );
       stage = "desktop";
       const appLaunch = await executeDirectAppLaunch(message, tools);
       if (appLaunch) {
@@ -203,7 +227,7 @@ export function socketChatHandler(socket) {
       stage = "model";
       const stream = await agent.stream(
         { messages: context.messages },
-        { streamMode: ["messages", "values"], recursionLimit: 12 },
+        { streamMode: ["messages", "values"], recursionLimit: 16 },
       );
       let streamedText = "";
       let finalState = null;
@@ -257,9 +281,12 @@ export function socketChatHandler(socket) {
           ? "The configured MCP server could not start or connect. Check the MCP config and server command."
           : stage === "desktop" || stage === "context"
             ? errorMessage
-            : "The assistant could not finish this request. Check the Ollama service and any enabled MCP server.";
+            : getModelFailureMessage(error) ||
+              "The assistant could not finish this request. Check the Ollama service and any enabled MCP server.";
+      addConversationTurn(conversation, message, messageForUser);
       socket.emit("chat:error", { requestId, message: messageForUser });
     } finally {
+      desktopSession.release();
       activeRequests.delete(conversationId);
     }
   });

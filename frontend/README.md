@@ -49,7 +49,7 @@ Socket.IO server and exposes the connection status and socket instance.
 
 ## AI context and MCP tools
 
-The backend uses Ollama with `llama3.2:3b` by default and configures its
+The backend uses Ollama with `qwen3.5:0.8b` by default and configures its
 context window to 8,192 tokens. The composer displays the configured limit and
 the estimated input-token usage once a prompt is prepared.
 Conversation history is kept in backend memory for up to one hour, capped at
@@ -58,6 +58,10 @@ when the estimated prompt would exceed the available input budget. A fresh
 conversation ID is created when the frontend starts; history is not persisted
 to disk. Token counts are conservative estimates and may differ from Ollama's
 exact tokenizer usage.
+When details are missing, Mitter can ask a focused follow-up before acting.
+Replies in the same chat are sent with the prior conversation turns; older
+turns may be trimmed when the configured context limit is reached. Failed
+requests are also kept in the conversation so a follow-up can refer to them.
 
 No prompt can guarantee that an LLM will never hallucinate. Mitter asks the
 model to state uncertainty and not claim unverified desktop actions succeeded.
@@ -65,6 +69,11 @@ Every MCP action also requires explicit approval in the chat UI.
 An approval expands the notch so its details are visible. Press
 `Ctrl+Alt+Shift+Y` to allow the current action once or
 `Ctrl+Alt+Shift+N` to deny it without clicking.
+Desktop tool sequences from separate chat requests are serialized to prevent
+overlapping interactions. If an MCP tool fails, Mitter stops that request
+instead of retrying unrelated tools and shows the failure.
+To limit runaway loops, each request is capped at six MCP tool calls and
+repeated identical calls are blocked.
 
 ## What Mitter can do
 
@@ -89,15 +98,21 @@ commands or promise access to every application. Simple requests phrased as
 Windows-MCP App tool, and Mitter reports that tool's result instead of claiming
 success based only on the model's response.
 
-## Vision support
+## Vision and desktop interaction
 
-Vision is not currently connected end to end. The default `llama3.2:3b` model
-is text-only, the Windows-MCP Screenshot tool is excluded, and image results
-are omitted before they reach the model. Selecting an Ollama vision model
-(such as a Llama Vision or Qwen-VL variant) alone is therefore not enough:
-Mitter also needs an image input path and code that passes screenshot or
-attached-image content through to that model. Vision can be added without
-changing the current approval requirement for desktop actions.
+The default `qwen3.5:0.8b` Ollama model supports vision and tool calling.
+Windows-MCP `Snapshot` requests always enable `use_vision`; returned images
+are sent to the configured Ollama model for a visual description before the
+agent decides what to do next. `Screenshot` is also available for faster
+visual-only inspection. User-provided image attachments are not supported;
+vision currently applies to local desktop snapshots.
+
+To use a different model, set `MITTER_MODEL` to an installed Ollama model that
+supports both vision and tools. A text-only model cannot analyze screenshots.
+For visual actions, Mitter must first inspect the screen, then supply either a
+UI label from the Snapshot tree or `loc=[x,y]` coordinates to Click, Move, and
+Type. Screenshot scale and origin metadata must be applied when converting
+image coordinates. Every desktop action still requires your approval.
 
 MCP is opt-in. To connect Windows-MCP, install `uv` (which provides `uvx`),
 then copy `backend/mcp-servers.example.json` to
@@ -105,9 +120,9 @@ then copy `backend/mcp-servers.example.json` to
 uses `uvx` to fetch and launch Windows-MCP and also blocks tools whose names
 indicate shell or command execution. To keep the default context budget focused
 on desktop interaction, Mitter also excludes Windows-MCP's broad FileSystem,
-Process, and Registry tools. The Screenshot tool is also omitted because the
-configured model is text-only. The remaining UI tools still require approval
-before execution.
+Process, and Registry tools. Snapshot and Screenshot remain available for
+visual inspection, and the remaining UI tools still require approval before
+execution.
 
 From `backend`, enable the config before starting the services:
 
@@ -127,7 +142,8 @@ Optional environment variables:
 - `FRONTEND_ORIGIN` changes the allowed Socket.IO frontend origin (default
   `http://localhost:1420`).
 - `VITE_SOCKET_URL` changes the backend URL used by the frontend.
-- `MITTER_MODEL` changes the Ollama model (default `llama3.2:3b`).
+- `MITTER_MODEL` changes the Ollama model (default `qwen3.5:0.8b`; use a model
+  with both vision and tool-calling support for desktop visual interaction).
 - `MITTER_CONTEXT_WINDOW_TOKENS` changes the configured context limit (default
   `8192`; accepted range `4096`–`131072`).
 - `MITTER_MCP_CONFIG` points to the optional MCP server JSON config.

@@ -10,7 +10,7 @@ export async function buildContextInput({
   const estimateTextTokens = async (text) => {
     const encodedEstimate = await countTokens(text);
     const conservativeEstimate = Math.ceil(
-      Buffer.byteLength(text, "utf8") / 3,
+      Buffer.byteLength(text, "utf8") / 4,
     );
     return Math.max(encodedEstimate, conservativeEstimate);
   };
@@ -29,7 +29,7 @@ export async function buildContextInput({
 
   if (estimatedInputTokens > inputLimit) {
     throw new Error(
-      "This message and the enabled tools exceed the available model context. Shorten the message or reduce the enabled tools.",
+      `The system prompt, enabled tools, and current message need about ${estimatedInputTokens.toLocaleString()} input tokens, but only ${inputLimit.toLocaleString()} are available before conversation history. Reduce enabled MCP tools or increase MITTER_CONTEXT_WINDOW_TOKENS.`,
     );
   }
 

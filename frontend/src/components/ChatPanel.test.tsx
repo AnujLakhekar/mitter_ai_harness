@@ -24,6 +24,7 @@ describe("ChatPanel", () => {
     );
 
     expect(markup).toContain("What can I help with?");
+    expect(markup).toContain("Mitter can ask a follow-up");
     expect(markup).toContain('placeholder="Backend disconnected"');
     expect(markup).toContain('aria-label="Message"');
     expect(markup).toContain("Help me plan my day");

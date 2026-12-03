@@ -9,11 +9,7 @@ const BACKEND_DIRECTORY = resolve(
   "..",
 );
 const FORBIDDEN_TOOL_NAME = /(powershell|power_shell|shell|command|terminal|exec)/i;
-const WINDOWS_MCP_EXCLUDED_TOOLS = new Set([
-  "windows_FileSystem",
-  "windows_Process",
-  "windows_Registry",
-]);
+const WINDOWS_MCP_EXCLUDED_TOOLS = new Set(["filesystem", "process", "registry"]);
 const WINDOWS_APP_TOOL_GUIDANCE =
   "For app launches, use mode='launch' with the Start Menu app name. The " +
   "launch_executable mode is unavailable. If a caller still supplies " +
@@ -21,10 +17,102 @@ const WINDOWS_APP_TOOL_GUIDANCE =
   "To open Windows Settings, prefer the windows_Shortcut tool with shortcut='win+i'.";
 const MAX_TOOL_RESULT_LENGTH = 4000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_MCP_TOOL_CALLS_PER_REQUEST = 6;
 const TARGETED_UI_TOOLS = new Set(["click", "move", "type"]);
+const READ_ONLY_SCREEN_TOOLS = new Set(["snapshot", "screenshot"]);
+const SNAPSHOT_OUTPUT_METADATA = Object.freeze({
+  screenshot_scale: {
+    description: "Output metadata only; this value is ignored if supplied.",
+    anyOf: [{ type: "string" }, { type: "number" }],
+  },
+  screenshot_origin: {
+    description: "Output metadata only; this value is ignored if supplied.",
+    type: "string",
+  },
+  view_mode: {
+    description: "Output metadata only; this value is ignored if supplied.",
+    type: "string",
+  },
+});
 
 let adapter;
 let toolsPromise;
+let desktopExecutionTail = Promise.resolve();
+
+async function acquireDesktopExecution() {
+  let release;
+  const previous = desktopExecutionTail;
+  desktopExecutionTail = new Promise((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  return release;
+}
+
+export function createDesktopActionSession() {
+  let acquisition;
+  let releaseDesktop;
+  let actionTail = Promise.resolve();
+  let previousFailure;
+  let toolCallCount = 0;
+  const toolCallSignatures = new Set();
+
+  return {
+    run(operation, { toolName, input } = {}) {
+      if (!acquisition) {
+        acquisition = acquireDesktopExecution().then((release) => {
+          releaseDesktop = release;
+        });
+      }
+
+      return acquisition.then(async () => {
+        const previousAction = actionTail;
+        let releaseAction;
+        actionTail = new Promise((resolve) => {
+          releaseAction = resolve;
+        });
+        await previousAction;
+
+        try {
+          if (previousFailure) {
+            throw new Error(
+              "A previous tool call failed; stopping further actions in this request.",
+            );
+          }
+          if (toolCallCount >= MAX_MCP_TOOL_CALLS_PER_REQUEST) {
+            throw new Error(
+              `Stopped after ${MAX_MCP_TOOL_CALLS_PER_REQUEST} MCP tool calls to prevent an unbounded action loop.`,
+            );
+          }
+          const toolLeafName = getToolLeafName(toolName ?? "");
+          const signature =
+            toolName && !READ_ONLY_SCREEN_TOOLS.has(toolLeafName)
+              ? JSON.stringify({ toolName, input })
+              : null;
+          if (signature && toolCallSignatures.has(signature)) {
+            throw new Error(
+              `Repeated tool call "${toolName}" with identical arguments was blocked.`,
+            );
+          }
+          toolCallCount += 1;
+          if (signature) toolCallSignatures.add(signature);
+          return await operation();
+        } catch (error) {
+          previousFailure = error;
+          throw error;
+        } finally {
+          releaseAction();
+        }
+      });
+    },
+    release() {
+      if (!releaseDesktop) return;
+      releaseDesktop();
+      releaseDesktop = undefined;
+      acquisition = undefined;
+    },
+  };
+}
 
 function getMcpConfigPath() {
   const configuredPath = process.env.MITTER_MCP_CONFIG?.trim();
@@ -35,7 +123,6 @@ export function filterMcpTools(tools) {
   return tools.filter(
     (tool) =>
       !FORBIDDEN_TOOL_NAME.test(tool.name) &&
-      !WINDOWS_MCP_EXCLUDED_TOOLS.has(tool.name) &&
       !WINDOWS_MCP_EXCLUDED_TOOLS.has(getToolLeafName(tool.name)),
   );
 }
@@ -183,13 +270,21 @@ function getToolResultError(result) {
 
 function getToolSchema(mcpTool) {
   const isAppTool = isToolNamed(mcpTool.name, "App");
+  const isSnapshotTool = isToolNamed(mcpTool.name, "Snapshot");
   const isTargetedUiTool = TARGETED_UI_TOOLS.has(getToolLeafName(mcpTool.name));
-  if (!isAppTool && !isTargetedUiTool) return mcpTool.schema;
+  if (!isAppTool && !isSnapshotTool && !isTargetedUiTool) return mcpTool.schema;
 
   const properties = mcpTool.schema?.properties;
   if (!properties || typeof properties !== "object") return mcpTool.schema;
 
   const nextProperties = { ...properties };
+  if (isSnapshotTool) {
+    for (const [name, propertySchema] of Object.entries(
+      SNAPSHOT_OUTPUT_METADATA,
+    )) {
+      if (!(name in nextProperties)) nextProperties[name] = propertySchema;
+    }
+  }
   if (isAppTool) {
     const modeSchema = properties.mode;
     if (!Array.isArray(modeSchema?.enum)) {
@@ -241,6 +336,7 @@ export function createApprovalGatedTools(
   tools,
   requestApproval,
   analyzeVisionImage,
+  desktopSession,
 ) {
   return tools.map(
     (mcpTool) => {
@@ -251,7 +347,7 @@ export function createApprovalGatedTools(
           ? "Provide either loc=[x,y] coordinates or a label from the latest Snapshot; never omit both. Use label when the UI tree provides one."
           : "",
         isToolNamed(mcpTool.name, "Snapshot")
-          ? "Set use_vision=true when inspecting the screen or preparing a visual action."
+          ? "Set use_vision=true when inspecting the screen. Screenshot scale, origin, and view mode are output metadata; do not send them as arguments."
           : "",
         "This action requires explicit user approval before execution.",
       ]
@@ -262,11 +358,15 @@ export function createApprovalGatedTools(
         name: mcpTool.name,
         description,
         schema: getToolSchema(mcpTool),
+        verboseParsingErrors: true,
         func: async (input) => {
           const normalizedInput = { ...(input ?? {}) };
           validateTargetedUiInput(mcpTool.name, normalizedInput);
           if (isToolNamed(mcpTool.name, "Snapshot")) {
             normalizedInput.use_vision = true;
+            for (const name of Object.keys(SNAPSHOT_OUTPUT_METADATA)) {
+              delete normalizedInput[name];
+            }
           }
           if (normalizedInput.mode === "launch_executable") {
             normalizedInput.mode = "launch";
@@ -286,30 +386,39 @@ export function createApprovalGatedTools(
           delete normalizedInput.args;
           delete normalizedInput.cwd;
 
-          const approved = await requestApproval({
-            toolName: mcpTool.name,
-            input: normalizedInput,
-          });
-          if (!approved) {
-            return "The user did not approve this action. It was not executed.";
-          }
-
-          const result = await mcpTool.invoke(normalizedInput);
-          const toolError = getToolResultError(result);
-          if (toolError) throw toolError;
-          const { text, images } = getToolResultParts(result);
-          if (images.length > 0 && analyzeVisionImage) {
-            const visualAnalysis = await analyzeVisionImage({
+          const execute = async () => {
+            const approved = await requestApproval({
               toolName: mcpTool.name,
               input: normalizedInput,
-              text,
-              images,
             });
-            return formatToolText(
-              `${text}\n\nVision analysis:\n${visualAnalysis}`.trim(),
-            );
-          }
-          return formatToolResult(result);
+            if (!approved) {
+              return "The user did not approve this action. It was not executed.";
+            }
+
+            const result = await mcpTool.invoke(normalizedInput);
+            const toolError = getToolResultError(result);
+            if (toolError) throw toolError;
+            const { text, images } = getToolResultParts(result);
+            if (images.length > 0 && analyzeVisionImage) {
+              const visualAnalysis = await analyzeVisionImage({
+                toolName: mcpTool.name,
+                input: normalizedInput,
+                text,
+                images,
+              });
+              return formatToolText(
+                `${text}\n\nVision analysis:\n${visualAnalysis}`.trim(),
+              );
+            }
+            return formatToolResult(result);
+          };
+
+          return desktopSession
+            ? desktopSession.run(execute, {
+                toolName: mcpTool.name,
+                input: normalizedInput,
+              })
+            : execute();
         },
       });
     },
